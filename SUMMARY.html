@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>EOT Detection - Summary</title>
+<style>
+  body { font-family: -apple-system, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 20px; line-height: 1.6; color: #222; }
+  h1 { border-bottom: 2px solid #333; padding-bottom: 8px; }
+  h2 { margin-top: 32px; color: #444; }
+  table { border-collapse: collapse; width: 100%; margin: 16px 0; }
+  th, td { border: 1px solid #ccc; padding: 8px 12px; text-align: left; }
+  th { background: #f4f4f4; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.85em; font-weight: bold; }
+  .human { background: #dbeafe; color: #1e40af; }
+  .agent { background: #dcfce7; color: #166534; }
+  code { background: #f4f4f4; padding: 2px 5px; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<h1>End-of-Turn Detection — Summary</h1>
+
+<h2>Problem</h2>
+<p>Predict, for each silence pause in a voice-agent conversation, whether the
+user has finished their turn (<code>eot</code>) or is just pausing
+(<code>hold</code>), using only audio strictly before the pause. Graded on
+mean response delay at ≤5% false-cutoff rate, simulated by <code>score.py</code>.</p>
+
+<h2>Approach</h2>
+<p><span class="tag human">Human</span> Reviewed the starter kit
+(<code>baseline.py</code>, <code>features.py</code>, <code>train.py</code>,
+<code>score.py</code>) and identified that the starter's weak features
+(average energy, average pitch, duration) only capture static snapshots, not
+trends — which the assignment README explicitly hints matter (F0 slope,
+final-syllable lengthening, energy decay).</p>
+
+<p><span class="tag agent">Coding agent (Claude)</span> Implemented 9 trend-based
+features building on <code>features.py</code>'s primitives
+(<code>frame_energy_db</code>, <code>f0_contour</code>):</p>
+<ul>
+  <li>Energy: last-window level, linear slope over the window, sharp final decay</li>
+  <li>Pitch (F0): last-window level, linear slope over the voiced region</li>
+  <li>Voicing ratio and final-voiced-run fraction (final-syllable lengthening proxy)</li>
+  <li>Segment duration and pause index (position within the turn)</li>
+</ul>
+
+<p><span class="tag human">Human + agent</span> Iterated on the classifier:
+started with <code>LogisticRegression</code>, tried
+<code>HistGradientBoostingClassifier</code> for more expressive
+interactions — this overfit severely (train-refit AUC 1.0, but 5-fold
+GroupKFold CV AUC only ~0.55) given only 250–500 samples. Reverted to
+regularized <code>LogisticRegression</code> (StandardScaler, C=0.5,
+class_weight=balanced), which generalized better (CV AUC 0.648 pooled).
+<span class="tag human">Human</span> caught the overfitting problem by
+insisting on GroupKFold cross-validation as the trustworthy metric, rather
+than the deceptively perfect refit-on-everything score the dev script
+reports by default.</p>
+
+<p><span class="tag human">Human</span> decided to pool English + Hindi
+training data, since the hidden test set is mostly Hindi and the model
+needs to generalize across languages, not just fit English well.</p>
+
+<h2>Results vs. status quo</h2>
+<table>
+<tr><th>Data</th><th>Model</th><th>AUC</th><th>Mean Delay</th><th>Interrupted</th></tr>
+<tr><td>English</td><td>Baseline (silence-only)</td><td>0.506</td><td>1600 ms</td><td>0.0%</td></tr>
+<tr><td>English</td><td>Final model</td><td>0.636</td><td><b>1360 ms</b></td><td>5.0%</td></tr>
+<tr><td>Hindi</td><td>Baseline (silence-only)</td><td>0.516</td><td>850 ms</td><td>5.0%</td></tr>
+<tr><td>Hindi</td><td>Final model</td><td>0.703</td><td>850 ms</td><td>5.0%</td></tr>
+</table>
+
+<p>The final model beats the silence-only baseline on English (1600ms → 1360ms,
+15% faster response) while staying within the 5% interruption budget. On
+Hindi, AUC improved substantially (0.516 → 0.703) but the scorer's
+threshold/delay sweep still converges to the same "fire almost immediately"
+policy as the baseline — meaning the current features don't yet separate
+hold vs. eot confidently enough at the low-false-positive end specifically
+for Hindi. This is a known, documented limitation (see NOTES.md), not a bug.</p>
+
+<h2>What was done by human vs. coding agent</h2>
+<p><span class="tag human">Human</span>: chose the track, ran all experiments
+and read all output, decided to prioritize honest cross-validation over a
+misleadingly perfect training score, decided to pool languages, decided when
+to stop tuning given the time budget, and is accountable for the final
+submitted model and analysis.</p>
+<p><span class="tag agent">Coding agent</span>: implemented the feature
+extraction code, the pipeline/scaler wiring, the cross-validation harness, and
+the final <code>predict.py</code> script following the human's decisions and
+review at each step.</p>
+
+<h2>Why this beats the status quo</h2>
+<p>The status quo (silence-only baseline) is a fixed timer with no
+signal — every response takes the full ~1.6s or 850ms wait regardless of
+what the user actually said. This model uses trend information in pitch and
+energy (falling vs. rising/flat) to respond faster when the audio genuinely
+sounds finished, while keeping the same 5% interruption safety budget as the
+baseline — a real (if partial) improvement, honestly validated with
+cross-validation rather than an inflated single-split or refit score.</p>
+
+</body>
+</html>
