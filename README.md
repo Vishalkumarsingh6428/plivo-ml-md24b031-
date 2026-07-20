@@ -98,3 +98,6 @@ assignment.
 See [`SUMMARY.html`](./SUMMARY.html) for the full write-up including result
 graphs and an explicit breakdown of human vs. coding-agent contribution, and
 [`NOTES.md`](./NOTES.md) for known limitations and next steps.
+
+## Author
+**Vishal Kumar Singh**
